@@ -1,0 +1,608 @@
+-- LocalScript dentro de StarterPlayerScripts (ou StarterGui)
+-- Sem contorno preto nas letras dos dados + Menu Esquerdo (força cor) + Menu Direito (bloqueia cor)
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+if playerGui:FindFirstChild("ColorDiceGui") then
+	playerGui.ColorDiceGui:Destroy()
+end
+
+-- ==========================================
+-- CONFIGURAÇÃO DAS CORES
+-- ==========================================
+local COLORS = {
+	{ name = "RED",    pt = "Vermelho", color = Color3.fromRGB(235, 45, 45) },
+	{ name = "ORANGE", pt = "Laranja",  color = Color3.fromRGB(255, 140, 25) },
+	{ name = "YELLOW", pt = "Amarelo",  color = Color3.fromRGB(250, 215, 25) },
+	{ name = "GREEN",  pt = "Verde",    color = Color3.fromRGB(55, 210, 75) },
+	{ name = "BLUE",   pt = "Azul",     color = Color3.fromRGB(25, 140, 255) },
+	{ name = "PURPLE", pt = "Roxo",     color = Color3.fromRGB(165, 65, 245) },
+}
+
+local blockedColors = {
+	RED = false, ORANGE = false, YELLOW = false,
+	GREEN = false, BLUE = false, PURPLE = false,
+}
+
+local forcedColors = {
+	RED = false, ORANGE = false, YELLOW = false,
+	GREEN = false, BLUE = false, PURPLE = false,
+}
+
+local isRolling = false
+local isMenuOpen = false
+
+-- ==========================================
+-- SCREEN GUI + ESCALA AUTOMÁTICA
+-- ==========================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ColorDiceGui"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = playerGui
+
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = screenGui
+
+local function updateResponsiveScale()
+	local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+	if viewport.X < 650 then
+		uiScale.Scale = 0.68
+	elseif viewport.X < 950 then
+		uiScale.Scale = 0.78
+	else
+		uiScale.Scale = 0.88
+	end
+end
+
+updateResponsiveScale()
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+end
+
+local function addCorner(parent, radius)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = radius or UDim.new(0, 14)
+	corner.Parent = parent
+	return corner
+end
+
+local function addStroke(parent, color, thickness)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color or Color3.new(0, 0, 0)
+	stroke.Thickness = thickness or 2.5
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = parent
+	return stroke
+end
+
+-- ==========================================
+-- 1. BOTÃO "OPEN" COMPACTO
+-- ==========================================
+local OPEN_SIZE = UDim2.new(0, 155, 0, 56)
+local OPEN_HOVER_SIZE = UDim2.new(0, 164, 0, 60)
+
+local openBtn = Instance.new("TextButton")
+openBtn.Name = "OpenButton"
+openBtn.Size = OPEN_SIZE
+openBtn.Position = UDim2.new(0.5, 0, 0.14, 0)
+openBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+openBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+openBtn.Text = ""
+openBtn.AutoButtonColor = false
+openBtn.ZIndex = 10
+openBtn.Parent = screenGui
+addCorner(openBtn, UDim.new(0, 16))
+addStroke(openBtn, Color3.fromRGB(20, 20, 20), 3)
+
+local openLabel = Instance.new("TextLabel")
+openLabel.Size = UDim2.new(0.62, 0, 1, 0)
+openLabel.Position = UDim2.new(0.05, 0, 0, 0)
+openLabel.BackgroundTransparency = 1
+openLabel.Text = "Open"
+openLabel.Font = Enum.Font.FredokaOne
+openLabel.TextSize = 30
+openLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+openLabel.ZIndex = 11
+openLabel.Parent = openBtn
+
+local openTextStroke = Instance.new("UIStroke")
+openTextStroke.Color = Color3.fromRGB(0, 0, 0)
+openTextStroke.Thickness = 3
+openTextStroke.Parent = openLabel
+
+local diceIconFrame = Instance.new("Frame")
+diceIconFrame.Size = UDim2.new(0, 36, 0, 36)
+diceIconFrame.Position = UDim2.new(0.79, 0, 0.5, 0)
+diceIconFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+diceIconFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+diceIconFrame.ZIndex = 11
+diceIconFrame.Parent = openBtn
+addCorner(diceIconFrame, UDim.new(0, 9))
+addStroke(diceIconFrame, Color3.fromRGB(0, 0, 0), 3.5)
+
+for _, pos in ipairs({
+	UDim2.new(0.28, 0, 0.28, 0),
+	UDim2.new(0.72, 0, 0.28, 0),
+	UDim2.new(0.50, 0, 0.50, 0),
+	UDim2.new(0.28, 0, 0.72, 0),
+	UDim2.new(0.72, 0, 0.72, 0),
+}) do
+	local dot = Instance.new("Frame")
+	dot.Size = UDim2.new(0, 5, 0, 5)
+	dot.Position = pos
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 12
+	dot.Parent = diceIconFrame
+	addCorner(dot, UDim.new(1, 0))
+end
+
+-- ==========================================
+-- 2. TELA PRINCIPAL "COLOR DICE"
+-- ==========================================
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainDiceFrame"
+mainFrame.Size = UDim2.new(1, 0, 1, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+mainFrame.BackgroundTransparency = 0.35
+mainFrame.Visible = false
+mainFrame.Parent = screenGui
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "Title"
+titleLabel.Size = UDim2.new(0, 280, 0, 52)
+titleLabel.Position = UDim2.new(0, 24, 0, 18)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Color Dice"
+titleLabel.Font = Enum.Font.FredokaOne
+titleLabel.TextSize = 36
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.Parent = mainFrame
+addStroke(titleLabel, Color3.fromRGB(0, 0, 0), 3)
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Name = "CloseButton"
+closeBtn.Size = UDim2.new(0, 44, 0, 44)
+closeBtn.Position = UDim2.new(1, -34, 0, 34)
+closeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+closeBtn.BackgroundColor3 = Color3.fromRGB(220, 35, 35)
+closeBtn.Text = "X"
+closeBtn.Font = Enum.Font.FredokaOne
+closeBtn.TextSize = 24
+closeBtn.TextColor3 = Color3.fromRGB(120, 10, 10)
+closeBtn.AutoButtonColor = false
+closeBtn.ZIndex = 12
+closeBtn.Parent = mainFrame
+addCorner(closeBtn, UDim.new(1, 0))
+addStroke(closeBtn, Color3.fromRGB(0, 0, 0), 3)
+
+local CONTAINER_SIZE = UDim2.new(0, 456, 0, 114)
+local SLOT_SIZE = UDim2.new(0, 102, 0, 102)
+local SLOT_BOUNCE_SIZE = UDim2.new(0, 108, 0, 108)
+local SLOT_POP_START = UDim2.new(0, 86, 0, 86)
+
+local diceContainer = Instance.new("Frame")
+diceContainer.Name = "DiceContainer"
+diceContainer.Size = CONTAINER_SIZE
+diceContainer.Position = UDim2.new(0.5, 0, 0.45, 0)
+diceContainer.AnchorPoint = Vector2.new(0.5, 0.5)
+diceContainer.BackgroundTransparency = 1
+diceContainer.Parent = mainFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.FillDirection = Enum.FillDirection.Horizontal
+listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+listLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+listLayout.Padding = UDim.new(0, 12)
+listLayout.Parent = diceContainer
+
+local initialColors = { COLORS[3], COLORS[1], COLORS[5], COLORS[6] }
+local diceSlots = {}
+
+for i = 1, 4 do
+	local slotOuter = Instance.new("Frame")
+	slotOuter.Name = "Die_" .. i
+	slotOuter.Size = SLOT_SIZE
+	slotOuter.BackgroundColor3 = initialColors[i].color
+	slotOuter.Parent = diceContainer
+	addCorner(slotOuter, UDim.new(0, 20))
+	addStroke(slotOuter, Color3.fromRGB(255, 255, 255), 3)
+
+	local innerGlow = Instance.new("Frame")
+	innerGlow.Size = UDim2.new(1, -6, 1, -6)
+	innerGlow.Position = UDim2.new(0.5, 0, 0.5, 0)
+	innerGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerGlow.BackgroundTransparency = 1
+	innerGlow.Parent = slotOuter
+	addCorner(innerGlow, UDim.new(0, 17))
+	addStroke(innerGlow, Color3.fromRGB(30, 110, 255), 2.2)
+
+	local centerDot = Instance.new("Frame")
+	centerDot.Name = "CenterDot"
+	centerDot.Size = UDim2.new(0, 22, 0, 22)
+	centerDot.Position = UDim2.new(0.5, 0, 0.36, 0)
+	centerDot.AnchorPoint = Vector2.new(0.5, 0.5)
+	centerDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	centerDot.BorderSizePixel = 0
+	centerDot.Parent = slotOuter
+	addCorner(centerDot, UDim.new(1, 0))
+
+	local colorText = Instance.new("TextLabel")
+	colorText.Name = "ColorName"
+	colorText.Size = UDim2.new(0.92, 0, 0, 24)
+	colorText.Position = UDim2.new(0.5, 0, 0.74, 0)
+	colorText.AnchorPoint = Vector2.new(0.5, 0.5)
+	colorText.BackgroundTransparency = 1
+	colorText.Text = initialColors[i].name
+	colorText.Font = Enum.Font.FredokaOne
+	colorText.TextSize = 17
+	colorText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	colorText.Parent = slotOuter
+
+	diceSlots[i] = { frame = slotOuter, label = colorText, dot = centerDot }
+end
+
+-- ==========================================
+-- 3. BOTÃO "ROLL DICE" INFERIOR
+-- ==========================================
+local rollBtnContainer = Instance.new("Frame")
+rollBtnContainer.Name = "RollDiceContainer"
+rollBtnContainer.Size = UDim2.new(0, 170, 0, 84)
+rollBtnContainer.Position = UDim2.new(0.5, 0, 1, 0)
+rollBtnContainer.AnchorPoint = Vector2.new(0.5, 1)
+rollBtnContainer.ClipsDescendants = true
+rollBtnContainer.BackgroundTransparency = 1
+rollBtnContainer.Parent = mainFrame
+
+local rollCircleBtn = Instance.new("TextButton")
+rollCircleBtn.Name = "RollDiceButton"
+rollCircleBtn.Size = UDim2.new(0, 162, 0, 162)
+rollCircleBtn.Position = UDim2.new(0.5, 0, 0.12, 0)
+rollCircleBtn.AnchorPoint = Vector2.new(0.5, 0)
+rollCircleBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+rollCircleBtn.Text = ""
+rollCircleBtn.AutoButtonColor = false
+rollCircleBtn.ZIndex = 12
+rollCircleBtn.Parent = rollBtnContainer
+addCorner(rollCircleBtn, UDim.new(1, 0))
+addStroke(rollCircleBtn, Color3.fromRGB(220, 220, 220), 2.5)
+
+local rollDiceVisual = Instance.new("Frame")
+rollDiceVisual.Name = "DiceVisual"
+rollDiceVisual.Size = UDim2.new(0, 46, 0, 46)
+rollDiceVisual.Position = UDim2.new(0.5, 0, 0.25, 0)
+rollDiceVisual.AnchorPoint = Vector2.new(0.5, 0.5)
+rollDiceVisual.Rotation = 14
+rollDiceVisual.BackgroundColor3 = Color3.fromRGB(245, 245, 245)
+rollDiceVisual.ZIndex = 13
+rollDiceVisual.Parent = rollCircleBtn
+addCorner(rollDiceVisual, UDim.new(0, 10))
+addStroke(rollDiceVisual, Color3.fromRGB(15, 15, 15), 3.5)
+
+for _, p in ipairs({
+	UDim2.new(0.3, 0, 0.3, 0),
+	UDim2.new(0.7, 0, 0.3, 0),
+	UDim2.new(0.3, 0, 0.7, 0),
+	UDim2.new(0.7, 0, 0.7, 0),
+}) do
+	local pip = Instance.new("Frame")
+	pip.Size = UDim2.new(0, 7, 0, 7)
+	pip.Position = p
+	pip.AnchorPoint = Vector2.new(0.5, 0.5)
+	pip.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+	pip.BorderSizePixel = 0
+	pip.ZIndex = 14
+	pip.Parent = rollDiceVisual
+	addCorner(pip, UDim.new(1, 0))
+end
+
+-- ==========================================
+-- 4. MENUS SECRETOS NOS DOIS CANTOS (ESQUERDO = FORÇAR / DIREITO = BLOQUEAR)
+-- ==========================================
+local cornerOrder = {
+	COLORS[4], COLORS[2], COLORS[6], COLORS[1], COLORS[5], COLORS[3],
+}
+
+local function createCornerMenu(config)
+	local toggleBtn = Instance.new("TextButton")
+	toggleBtn.Name = config.name .. "Button"
+	toggleBtn.Size = UDim2.new(0, 32, 0, 32)
+	toggleBtn.Position = config.togglePos
+	toggleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+	toggleBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	toggleBtn.BackgroundTransparency = 0.65
+	toggleBtn.Text = config.iconText
+	toggleBtn.Font = Enum.Font.FredokaOne
+	toggleBtn.TextSize = 14
+	toggleBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+	toggleBtn.AutoButtonColor = false
+	toggleBtn.ZIndex = 25
+	toggleBtn.Parent = mainFrame
+	addCorner(toggleBtn, UDim.new(1, 0))
+	local tStroke = addStroke(toggleBtn, config.strokeColor, 1.5)
+	tStroke.Transparency = 0.55
+
+	local panel = Instance.new("Frame")
+	panel.Name = config.name .. "Panel"
+	panel.Size = UDim2.new(0, 34, 0, 0)
+	panel.Position = config.panelPos
+	panel.AnchorPoint = Vector2.new(0.5, 1)
+	panel.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+	panel.BackgroundTransparency = 0.3
+	panel.ClipsDescendants = true
+	panel.Visible = false
+	panel.ZIndex = 24
+	panel.Parent = mainFrame
+	addCorner(panel, UDim.new(1, 0))
+
+	local panelLayout = Instance.new("UIListLayout")
+	panelLayout.FillDirection = Enum.FillDirection.Vertical
+	panelLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	panelLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	panelLayout.Padding = UDim.new(0, 7)
+	panelLayout.Parent = panel
+
+	local dotButtons, isOpen = {}, false
+
+	local function updateDotVisual(colorName)
+		local btn = dotButtons[colorName]
+		if not btn then return end
+		local active = config.stateTable[colorName]
+		btn.Stroke.Thickness = active and 2.2 or 0
+		btn.Stroke.Transparency = active and 0 or 1
+		btn.Mark.Visible = active
+		TweenService:Create(btn.Button, TweenInfo.new(0.2, Enum.EasingStyle.Back), {
+			Size = active and UDim2.new(0, 23, 0, 23) or UDim2.new(0, 20, 0, 20)
+		}):Play()
+
+		local anyActive = false
+		for _, v in pairs(config.stateTable) do
+			if v then anyActive = true break end
+		end
+		tStroke.Transparency = anyActive and 0 or 0.55
+		tStroke.Thickness = anyActive and 2.5 or 1.5
+	end
+
+	for _, cData in ipairs(cornerOrder) do
+		local dotBtn = Instance.new("TextButton")
+		dotBtn.Name = "Dot_" .. cData.name
+		dotBtn.Size = UDim2.new(0, 20, 0, 20)
+		dotBtn.BackgroundColor3 = cData.color
+		dotBtn.Text = ""
+		dotBtn.AutoButtonColor = false
+		dotBtn.ZIndex = 26
+		dotBtn.Parent = panel
+		addCorner(dotBtn, UDim.new(1, 0))
+
+		local stroke = addStroke(dotBtn, config.strokeColor, 0)
+		stroke.Transparency = 1
+
+		local mark = Instance.new("TextLabel")
+		mark.Size = UDim2.new(1, 0, 1, 0)
+		mark.BackgroundTransparency = 1
+		mark.Text = config.markText
+		mark.Font = Enum.Font.FredokaOne
+		mark.TextSize = 14
+		mark.TextColor3 = Color3.fromRGB(0, 0, 0)
+		mark.Visible = false
+		mark.ZIndex = 27
+		mark.Parent = dotBtn
+
+		dotButtons[cData.name] = { Button = dotBtn, Stroke = stroke, Mark = mark }
+
+		dotBtn.Activated:Connect(function()
+			if config.otherTable then
+				config.otherTable[cData.name] = false
+				if config.onOtherChange then config.onOtherChange(cData.name) end
+			end
+			config.stateTable[cData.name] = not config.stateTable[cData.name]
+			updateDotVisual(cData.name)
+		end)
+	end
+
+	toggleBtn.Activated:Connect(function()
+		isOpen = not isOpen
+		if isOpen then
+			panel.Visible = true
+			TweenService:Create(toggleBtn, TweenInfo.new(0.2), { BackgroundTransparency = 0.2 }):Play()
+			TweenService:Create(panel, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Size = UDim2.new(0, 34, 0, 178)
+			}):Play()
+		else
+			TweenService:Create(toggleBtn, TweenInfo.new(0.2), { BackgroundTransparency = 0.65 }):Play()
+			local closeTween = TweenService:Create(panel, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Size = UDim2.new(0, 34, 0, 0)
+			})
+			closeTween:Play()
+			closeTween.Completed:Connect(function()
+				if not isOpen then panel.Visible = false end
+			end)
+		end
+	end)
+
+	return { updateDotVisual = updateDotVisual }
+end
+
+local forceMenu, blockMenu
+
+forceMenu = createCornerMenu({
+	name = "ForceCorner",
+	togglePos = UDim2.new(0, 26, 1, -26),
+	panelPos = UDim2.new(0, 26, 1, -46),
+	stateTable = forcedColors,
+	otherTable = blockedColors,
+	strokeColor = Color3.fromRGB(120, 255, 160),
+	iconText = "✓",
+	markText = "✓",
+	onOtherChange = function(c) if blockMenu then blockMenu.updateDotVisual(c) end end,
+})
+
+blockMenu = createCornerMenu({
+	name = "BlockCorner",
+	togglePos = UDim2.new(1, -26, 1, -26),
+	panelPos = UDim2.new(1, -26, 1, -46),
+	stateTable = blockedColors,
+	otherTable = forcedColors,
+	strokeColor = Color3.fromRGB(255, 255, 255),
+	iconText = "×",
+	markText = "×",
+	onOtherChange = function(c) if forceMenu then forceMenu.updateDotVisual(c) end end,
+})
+
+-- ==========================================
+-- ABRIR E FECHAR A GUI PRINCIPAL
+-- ==========================================
+local function setMainGuiOpen(state)
+	isMenuOpen = state
+	if state then
+		TweenService:Create(openBtn, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+			Size = UDim2.new(0, 0, 0, 0)
+		}):Play()
+
+		task.delay(0.14, function()
+			openBtn.Visible = false
+			mainFrame.Visible = true
+			diceContainer.Size = UDim2.new(0, 360, 0, 86)
+			TweenService:Create(diceContainer, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Size = CONTAINER_SIZE
+			}):Play()
+		end)
+	else
+		local shrink = TweenService:Create(diceContainer, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Size = UDim2.new(0, 340, 0, 80)
+		})
+		shrink:Play()
+		shrink.Completed:Connect(function()
+			mainFrame.Visible = false
+			openBtn.Visible = true
+			openBtn.Size = UDim2.new(0, 0, 0, 0)
+			TweenService:Create(openBtn, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Size = OPEN_SIZE
+			}):Play()
+		end)
+	end
+end
+
+openBtn.MouseEnter:Connect(function()
+	TweenService:Create(openBtn, TweenInfo.new(0.15), { Size = OPEN_HOVER_SIZE }):Play()
+end)
+openBtn.MouseLeave:Connect(function()
+	if openBtn.Visible then
+		TweenService:Create(openBtn, TweenInfo.new(0.15), { Size = OPEN_SIZE }):Play()
+	end
+end)
+
+openBtn.Activated:Connect(function() setMainGuiOpen(true) end)
+closeBtn.Activated:Connect(function() setMainGuiOpen(false) end)
+
+-- ==========================================
+-- LÓGICA DE SORTEIO
+-- ==========================================
+local function getAvailableColors()
+	local available = {}
+	for _, cData in ipairs(COLORS) do
+		if not blockedColors[cData.name] then table.insert(available, cData) end
+	end
+	return #available > 0 and available or COLORS
+end
+
+local function getForcedColorsList()
+	local list = {}
+	for _, cData in ipairs(COLORS) do
+		if forcedColors[cData.name] and not blockedColors[cData.name] then
+			table.insert(list, cData)
+		end
+	end
+	return list
+end
+
+local function applyColorToSlot(slot, cData)
+	slot.label.Text = cData.name
+	TweenService:Create(slot.frame, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {
+		BackgroundColor3 = cData.color
+	}):Play()
+end
+
+local function rollDice()
+	if isRolling then return end
+	isRolling = true
+
+	TweenService:Create(rollCircleBtn, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {
+		Position = UDim2.new(0.5, 0, 0.22, 0)
+	}):Play()
+
+	TweenService:Create(rollDiceVisual, TweenInfo.new(0.65, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Rotation = rollDiceVisual.Rotation + 360
+	}):Play()
+
+	local pool = getAvailableColors()
+	local forcedList = getForcedColorsList()
+	local finalResults = {}
+
+	for i = 1, 4 do
+		if forcedList[i] then
+			finalResults[i] = forcedList[i]
+		elseif #forcedList > 0 then
+			finalResults[i] = forcedList[math.random(1, #forcedList)]
+		else
+			finalResults[i] = pool[math.random(1, #pool)]
+		end
+	end
+
+	for i = #finalResults, 2, -1 do
+		local j = math.random(1, i)
+		finalResults[i], finalResults[j] = finalResults[j], finalResults[i]
+	end
+
+	for step = 1, 14 do
+		for i = 1, 4 do
+			local slot = diceSlots[i]
+			local randomPreview = COLORS[math.random(1, #COLORS)]
+			slot.frame.BackgroundColor3 = randomPreview.color
+			slot.label.Text = randomPreview.name
+
+			local bounceUp = TweenService:Create(slot.frame, TweenInfo.new(0.05), { Size = SLOT_BOUNCE_SIZE })
+			bounceUp:Play()
+			bounceUp.Completed:Connect(function()
+				TweenService:Create(slot.frame, TweenInfo.new(0.05), { Size = SLOT_SIZE }):Play()
+			end)
+		end
+		task.wait(0.045 + (step * 0.006))
+	end
+
+	for i = 1, 4 do
+		local slot = diceSlots[i]
+		applyColorToSlot(slot, finalResults[i])
+		slot.frame.Size = SLOT_POP_START
+		TweenService:Create(slot.frame, TweenInfo.new(0.32, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out), {
+			Size = SLOT_SIZE
+		}):Play()
+		task.wait(0.06)
+	end
+
+	TweenService:Create(rollCircleBtn, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, 0, 0.12, 0)
+	}):Play()
+
+	for colorName in pairs(blockedColors) do
+		if blockedColors[colorName] then
+			blockedColors[colorName] = false
+			blockMenu.updateDotVisual(colorName)
+		end
+		if forcedColors[colorName] then
+			forcedColors[colorName] = false
+			forceMenu.updateDotVisual(colorName)
+		end
+	end
+
+	isRolling = false
+end
+
+rollCircleBtn.Activated:Connect(rollDice)
